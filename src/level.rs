@@ -1,0 +1,157 @@
+//! What a level is made of, and a small kit for building one out of squares.
+use macroquad::math::{vec2, Vec2};
+use std::f32::consts::TAU;
+
+/// The side of one square.
+pub const T: f32 = 48.0;
+/// Every level is this many squares high.
+pub const ROWS: usize = 14;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tile { Empty, Solid, /// Can be jumped through from below.
+    Shelf, Water, Thorn, /// Solid and sticky.
+    Jam, /// Solid and bouncy.
+    Sponge, /// Solid, and blows upwards.
+    Fan }
+
+impl Tile {
+    pub fn solid(self) -> bool { matches!(self, Tile::Solid | Tile::Jam | Tile::Sponge | Tile::Fan) }
+}
+
+/// How many squares up a fan blows.
+pub const FAN_REACH: usize = 6;
+pub const PLATFORM_THICK: f32 = 14.0;
+
+/// A platform gliding between two places; both are the middle of its top.
+pub struct Platform { pub from: Vec2, pub to: Vec2, pub period: f32, pub width: f32 }
+
+impl Platform {
+    pub fn at(&self, t: f32) -> Vec2 { self.from.lerp(self.to, 0.5 - 0.5 * (TAU * t / self.period).cos()) }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind { Ladybug, Snail }
+
+/// A creature walking to and fro. It only gets in the way.
+pub struct Bug { pub kind: Kind, pub a: f32, pub b: f32, pub ground: f32, pub speed: f32 }
+
+impl Bug {
+    /// Its middle and which way it faces.
+    pub fn at(&self, t: f32) -> (Vec2, f32) {
+        let len = (self.b - self.a).max(1.0);
+        let d = (t * self.speed) % (2.0 * len);
+        let (x, dir) = if d < len { (self.a + d, 1.0) } else { (self.b - (d - len), -1.0) };
+        (vec2(x, self.ground - 13.0), dir)
+    }
+}
+
+/// A dripping tap.
+pub struct Drip { pub pos: Vec2, pub floor: f32, pub period: f32, pub phase: f32 }
+
+/// How long a drop hangs before it falls.
+pub const SWELL: f32 = 0.7;
+
+impl Drip {
+    fn clock(&self, t: f32) -> f32 { (t + self.phase).rem_euclid(self.period) }
+    /// How big the hanging drop is, 0 to 1.
+    pub fn swell(&self, t: f32) -> f32 { (self.clock(t) / SWELL).min(1.0) }
+    /// The falling drop, if there is one.
+    pub fn drop(&self, t: f32) -> Option<Vec2> {
+        let k = self.clock(t) - SWELL;
+        let y = self.pos.y + 8.0 + 550.0 * k * k;
+        (k >= 0.0 && y < self.floor).then(|| vec2(self.pos.x, y))
+    }
+}
+
+pub struct Level {
+    pub name: (&'static str, &'static str),
+    pub w: usize,
+    pub tiles: Vec<Tile>,
+    /// Where the ant's feet are at the start, at each flag and at the way out.
+    pub start: Vec2,
+    pub exit: Vec2,
+    pub flags: Vec<Vec2>,
+    pub crumbs: Vec<Vec2>,
+    pub berries: Vec<Vec2>,
+    pub platforms: Vec<Platform>,
+    pub bugs: Vec<Bug>,
+    pub drips: Vec<Drip>,
+}
+
+impl Level {
+    /// The square in column `c` and row `r`, rows counted from the top. Beyond the sides is wall; above and below is air.
+    pub fn tile(&self, c: i32, r: i32) -> Tile {
+        if c < 0 || c >= self.w as i32 { Tile::Solid } else if r < 0 || r >= ROWS as i32 { Tile::Empty } else { self.tiles[r as usize * self.w + c as usize] }
+    }
+    pub fn at(&self, p: Vec2) -> Tile { self.tile((p.x / T).floor() as i32, (p.y / T).floor() as i32) }
+    pub fn width(&self) -> f32 { self.w as f32 * T }
+    pub fn height(&self) -> f32 { ROWS as f32 * T }
+    /// True if a fan blows at this place.
+    pub fn wind(&self, p: Vec2) -> bool {
+        let (c, r) = ((p.x / T).floor() as i32, (p.y / T).floor() as i32);
+        (1..=FAN_REACH as i32).any(|k| self.tile(c, r + k) == Tile::Fan && (1..k).all(|j| !self.tile(c, r + j).solid()))
+    }
+    pub fn moving(&self) -> bool { !self.platforms.is_empty() }
+}
+
+/// Builds a level. Squares are counted from the left and from the bottom, so the floor is row 0.
+pub struct Build { l: Level }
+
+impl Build {
+    pub fn new(name: (&'static str, &'static str), w: usize) -> Build {
+        Build { l: Level { name, w, tiles: vec![Tile::Empty; w * ROWS], start: Vec2::ZERO, exit: Vec2::ZERO, flags: vec![], crumbs: vec![], berries: vec![], platforms: vec![], bugs: vec![], drips: vec![] } }
+    }
+    fn feet(x: usize, y: usize) -> Vec2 { vec2((x as f32 + 0.5) * T, (ROWS - y) as f32 * T) }
+    fn middle(x: f32, y: f32) -> Vec2 { vec2((x + 0.5) * T, (ROWS as f32 - y - 0.5) * T) }
+    pub fn fill(mut self, x: usize, y: usize, w: usize, h: usize, t: Tile) -> Build {
+        for c in x..(x + w).min(self.l.w) { for r in y..(y + h).min(ROWS) { self.l.tiles[(ROWS - 1 - r) * self.l.w + c] = t; } }
+        self
+    }
+    /// Floor from column `x0` up to but not including `x1`, `top` squares thick.
+    pub fn ground(self, x0: usize, x1: usize, top: usize) -> Build { self.fill(x0, 0, x1 - x0, top, Tile::Solid) }
+    /// A hole in the floor with water in it.
+    pub fn water(self, x0: usize, x1: usize) -> Build { self.fill(x0, 0, x1 - x0, 6, Tile::Empty).fill(x0, 0, x1 - x0, 1, Tile::Water) }
+    pub fn block(self, x: usize, y: usize, w: usize, h: usize) -> Build { self.fill(x, y, w, h, Tile::Solid) }
+    pub fn shelf(self, x: usize, y: usize, w: usize) -> Build { self.fill(x, y, w, 1, Tile::Shelf) }
+    pub fn thorns(self, x: usize, y: usize, w: usize) -> Build { self.fill(x, y, w, 1, Tile::Thorn) }
+    pub fn jam(self, x: usize, y: usize, w: usize) -> Build { self.fill(x, y, w, 1, Tile::Jam) }
+    pub fn sponge(self, x: usize, y: usize) -> Build { self.fill(x, y, 1, 1, Tile::Sponge) }
+    pub fn fan(self, x: usize, y: usize) -> Build { self.fill(x, y, 1, 1, Tile::Fan) }
+    pub fn start(mut self, x: usize, y: usize) -> Build { self.l.start = Build::feet(x, y); self }
+    pub fn exit(mut self, x: usize, y: usize) -> Build { self.l.exit = Build::feet(x, y); self }
+    pub fn flag(mut self, x: usize, y: usize) -> Build { self.l.flags.push(Build::feet(x, y)); self }
+    pub fn berry(mut self, x: usize, y: usize) -> Build { self.l.berries.push(Build::middle(x as f32, y as f32)); self }
+    /// A row of `n` crumbs.
+    pub fn crumbs(mut self, x: usize, y: usize, n: usize) -> Build {
+        for i in 0..n { self.l.crumbs.push(Build::middle((x + i) as f32, y as f32) + vec2(0.0, 6.0)); }
+        self
+    }
+    /// A platform `w` squares wide whose top is the top of row `y`, gliding `dx` squares right and `dy` up and back.
+    pub fn plat(mut self, x: usize, y: usize, w: usize, dx: f32, dy: f32, period: f32) -> Build {
+        let from = vec2((x as f32 + w as f32 / 2.0) * T, (ROWS - 1 - y) as f32 * T);
+        self.l.platforms.push(Platform { from, to: from + vec2(dx, -dy) * T, period, width: w as f32 * T });
+        self
+    }
+    /// A creature walking between columns `x0` and `x1` on the floor of row `y`.
+    pub fn bug(mut self, kind: Kind, x0: usize, x1: usize, y: usize) -> Build {
+        let speed = if kind == Kind::Snail { 28.0 } else { 70.0 };
+        self.l.bugs.push(Bug { kind, a: Build::feet(x0, y).x, b: Build::feet(x1, y).x, ground: Build::feet(x0, y).y, speed });
+        self
+    }
+    /// A tap dripping from the bottom of the given square.
+    pub fn drip(mut self, x: usize, y: usize, period: f32, phase: f32) -> Build {
+        self.l.drips.push(Drip { pos: Build::feet(x, y), floor: 0.0, period, phase });
+        self
+    }
+    pub fn done(mut self) -> Level {
+        let l = &mut self.l;
+        l.flags.sort_by(|a, b| a.x.total_cmp(&b.x));
+        for k in 0..l.drips.len() {
+            let p = l.drips[k].pos;
+            let (c, mut r) = ((p.x / T) as i32, (p.y / T) as i32);
+            while r < ROWS as i32 && matches!(l.tile(c, r), Tile::Empty | Tile::Thorn) { r += 1; }
+            l.drips[k].floor = r as f32 * T + if l.tile(c, r) == Tile::Water { 14.0 } else { 0.0 };
+        }
+        self.l
+    }
+}
