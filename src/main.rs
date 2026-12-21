@@ -22,7 +22,8 @@ struct App {
     save: Save,
     path: Option<PathBuf>,
     levels: Vec<Rc<Level>>,
-    room: (&'static str, &'static str),
+    /// Each room: its name, the number of its first level and how many it has.
+    rooms: Vec<((&'static str, &'static str), usize, usize)>,
     game: Game,
     level: usize,
     cursor: usize,
@@ -38,6 +39,9 @@ impl App {
     fn keep(&self) {
         if let Some(Err(e)) = self.path.as_deref().map(|p| save::store(p, &self.save)) { eprintln!("Could not save the game: {e}"); }
     }
+
+    /// The room the chosen level is in.
+    fn room(&self) -> usize { self.rooms.iter().rposition(|r| r.1 <= self.cursor).unwrap_or(0) }
 
     fn begin(&mut self, k: usize) {
         self.level = k;
@@ -78,6 +82,9 @@ impl App {
                 self.fx.burst(p, 6, 110.0, 3.5, 0.35, 0xFFE9A8, false);
             }
             Event::Berry(p) => { audio::play(Sfx::Berry, 0.8); self.fx.burst(p, 20, 220.0, 5.0, 0.6, 0xFF6F86, false); self.fx.burst(p, 10, 150.0, 4.0, 0.6, 0x6CC47A, false); }
+            Event::Squash(p) => { audio::play(Sfx::Pop, 0.9); self.fx.burst(p, 14, 190.0, 5.0, 0.4, 0xFFFFFF, false); }
+            Event::Over => audio::play(Sfx::Ouch, 1.0),
+            Event::Key(p) => { audio::play(Sfx::Flag, 0.8); self.fx.burst(p, 16, 200.0, 4.0, 0.5, GOLD, false); }
             Event::Flag(p) => { audio::play(Sfx::Flag, 0.7); self.fx.burst(p - vec2(-14.0, 60.0), 14, 180.0, 4.0, 0.5, 0x4CC265, false); }
             Event::Bubble => audio::play(Sfx::Bubble, 0.8),
             Event::Pop(p) => { audio::play(Sfx::Pop, 0.8); self.fx.burst(p, 14, 240.0, 4.0, 0.35, 0xBFE9FF, false); }
@@ -97,6 +104,8 @@ impl App {
         draw::crumb_icon(vec2(44.0 * u, 44.0 * u), 17.0 * u);
         text(&self.font, &format!("{}/{}", g.crumbs_taken(), g.crumbs.len()), 76.0 * u, 58.0 * u, 40.0, WHITE, Align::Left);
         for (k, there) in g.berries.iter().enumerate() { draw::berry(vec2(w - (150.0 - k as f32 * 52.0) * u, 44.0 * u), 19.0 * u, !there); }
+        for k in 0..okruszek::sim::LIVES { draw::heart(vec2(w / 2.0 + (k as f32 - 1.0) * 46.0 * u, 46.0 * u), 15.0 * u, k < g.lives); }
+        if let State::Over(_) = g.state { text(&self.font, tr("TRY AGAIN!", "SPRÓBUJ JESZCZE RAZ!"), w / 2.0, 330.0 * u, 80.0, col(0xFFB3A8, 1.0), Align::Center); }
         if g.time() < 3.0 { text(&self.font, tr(g.level.name.0, g.level.name.1), w / 2.0, 150.0 * u, 64.0, col(GOLD, 1.0), Align::Center); }
         if self.level == 0 && g.time() < 9.0 && g.flag.is_none() && !g.bubble {
             text(&self.font, tr("ARROWS  WALK       SPACE  JUMP", "STRZAŁKI  CHODZENIE       SPACJA  SKOK"), w / 2.0, 690.0 * u, 34.0, WHITE, Align::Center);
@@ -136,18 +145,21 @@ impl App {
         draw_rectangle(0.0, 0.0, w, screen_height(), col(0x2A1A0E, 0.55));
 
         text(f, "OKRUSZEK", w / 2.0, 140.0 * u, 120.0, col(GOLD, 1.0), Align::Center);
-        text(f, tr(self.room.0, self.room.1), w / 2.0, 216.0 * u, 44.0, WHITE, Align::Center);
-        let (n, size, gap) = (self.levels.len() as f32, 132.0 * u, 28.0 * u);
+        let room = self.room();
+        let (name, first, count) = self.rooms[room];
+        let arrows = |on: bool, s: &'static str| if on { s } else { "" };
+        text(f, &format!("{}  {}  {}", arrows(room > 0, "<"), tr(name.0, name.1), arrows(room + 1 < self.rooms.len(), ">")), w / 2.0, 216.0 * u, 44.0, WHITE, Align::Center);
+        let (n, size, gap) = (count as f32, 132.0 * u, 28.0 * u);
         let left = w / 2.0 - (n * size + (n - 1.0) * gap) / 2.0;
         let open = self.save.open();
-        for (k, level) in self.levels.iter().enumerate() {
+        for (k, level) in self.levels.iter().enumerate().skip(first).take(count) {
             let chosen = k == self.cursor;
-            let (x, y) = (left + k as f32 * (size + gap), 260.0 * u - if chosen { 8.0 * u * (self.time * 5.0).sin().abs() } else { 0.0 });
+            let (x, y) = (left + (k - first) as f32 * (size + gap), 260.0 * u - if chosen { 8.0 * u * (self.time * 5.0).sin().abs() } else { 0.0 });
             let r = self.save.get(k);
             draw_rectangle(x - 6.0 * u, y - 6.0 * u, size + 12.0 * u, size + 12.0 * u, col(if chosen { GOLD } else { draw::INK }, 1.0));
             draw_rectangle(x, y, size, size, col(if k > open { 0x6B5B4D } else if r.done { 0x4F8F5B } else { 0xB97C42 }, 1.0));
             if k > open { draw::padlock(vec2(x + size / 2.0, y + size / 2.0), 1.6 * u); continue; }
-            text(f, &format!("{}", k + 1), x + size / 2.0, y + 78.0 * u, 76.0, WHITE, Align::Center);
+            text(f, &format!("{}", k - first + 1), x + size / 2.0, y + 78.0 * u, 76.0, WHITE, Align::Center);
             for b in 0..3 { draw::berry(vec2(x + size / 2.0 + (b as f32 - 1.0) * 34.0 * u, y + 106.0 * u), 11.0 * u, r.berries >> b & 1 == 1); }
             if r.done { draw::tick(vec2(x + size - 16.0 * u, y + 18.0 * u), u); }
             let _ = level;
@@ -162,7 +174,7 @@ impl App {
             text(f, tr("FINISH THE LEVEL BEFORE IT FIRST", "NAJPIERW UKOŃCZ POPRZEDNI POZIOM"), w / 2.0, 590.0 * u, 34.0, col(0xFFB3A8, 1.0), Align::Center);
         }
         if !self.save.name.is_empty() { text(f, &format!("{} {}", tr("ANT:", "MRÓWKA:"), self.save.name), w / 2.0, 644.0 * u, 30.0, col(0x8FD3F4, 1.0), Align::Center); }
-        text(f, tr("LEFT / RIGHT  LEVEL     N  NAME     T  POLSKI     M  MUSIC     F  FULL SCREEN     ESC  QUIT", "LEWO / PRAWO  POZIOM     N  IMIĘ     T  ENGLISH     M  MUZYKA     F  PEŁNY EKRAN     ESC  WYJŚCIE"), w / 2.0, 696.0 * u, 22.0, WHITE, Align::Center);
+        text(f, tr("LEFT / RIGHT  LEVEL     UP / DOWN  ROOM     N  NAME     T  POLSKI     M  MUSIC     F  FULL SCREEN     ESC  QUIT", "LEWO / PRAWO  POZIOM     GÓRA / DÓŁ  POKÓJ     N  IMIĘ     T  ENGLISH     M  MUZYKA     F  PEŁNY EKRAN     ESC  WYJŚCIE"), w / 2.0, 696.0 * u, 22.0, WHITE, Align::Center);
     }
 
     fn draw_name(&self, name: &str) {
@@ -194,12 +206,14 @@ async fn main() {
     draw::prepare(&mut font);
     next_frame().await;
 
-    let mut rooms = rooms();
-    let room = rooms.remove(0);
-    let levels: Vec<Rc<Level>> = room.levels.into_iter().map(Rc::new).collect();
+    let (mut levels, mut list): (Vec<Rc<Level>>, Vec<_>) = (vec![], vec![]);
+    for room in rooms() {
+        list.push((room.name, levels.len(), room.levels.len()));
+        levels.extend(room.levels.into_iter().map(Rc::new));
+    }
     let cursor = saved.open().min(levels.len() - 1);
     let mut app = App {
-        font, path, room: room.name, game: Game::new(levels[cursor].clone()), levels, level: cursor, cursor,
+        font, path, rooms: list, game: Game::new(levels[cursor].clone()), levels, level: cursor, cursor,
         fx: Fx::default(), look: Vec2::ZERO, time: 0.0, spare: 0.0, streak: (0.0, 0), save: saved,
     };
     if let Ok(dir) = std::env::var("OKRUSZEK_SHOTS") { return screenshots(app, &dir).await; }
@@ -219,7 +233,7 @@ async fn main() {
         let escape = is_key_pressed(Escape);
         if is_key_pressed(M) && !typing { audio::toggle_music(); }
         if is_key_pressed(F11) || is_key_pressed(F) && !typing { fullscreen = !fullscreen; set_fullscreen(fullscreen); }
-        audio::song(if matches!(screen, Screen::Play | Screen::Paused) { 1 + app.level % 2 } else { 0 });
+        audio::song(if matches!(screen, Screen::Play | Screen::Paused) { 1 + app.room() % 2 } else { 0 });
 
         match screen {
             Screen::Name => {
@@ -239,6 +253,9 @@ async fn main() {
                 let before = app.cursor;
                 if is_key_pressed(Left) || is_key_pressed(A) { app.cursor = app.cursor.saturating_sub(1); }
                 if is_key_pressed(Right) || is_key_pressed(D) { app.cursor = (app.cursor + 1).min(app.levels.len() - 1); }
+                let room = app.room();
+                if (is_key_pressed(Down) || is_key_pressed(S)) && room + 1 < app.rooms.len() { app.cursor = app.rooms[room + 1].1; }
+                if (is_key_pressed(Up) || is_key_pressed(W)) && room > 0 { app.cursor = app.rooms[room - 1].1; }
                 if app.cursor != before {
                     audio::play(Sfx::Select, 0.5);
                     app.game = Game::new(app.levels[app.cursor].clone());
@@ -277,6 +294,7 @@ async fn main() {
                         }
                     }
                     State::Done(_) => {}
+                    State::Over(_) => app.look = app.look.lerp(app.game.ant.pos, 0.0),
                     _ => if escape || is_key_pressed(P) { screen = Screen::Paused; }
                 }
             }
@@ -304,7 +322,9 @@ async fn screenshots(mut app: App, dir: &str) {
     app.path = None;
     app.save = Save { name: "ZOSIA".into(), polish: Some(true), levels: vec![] };
     app.save.record(0, 31, 0b101);
-    app.cursor = 1;
+    app.cursor = 6;
+    for k in 1..6 { app.save.record(k, 20, 0b010); }
+    app.game = Game::new(app.levels[6].clone());
     app.time = 0.4;
     for (polish, tag) in [(false, "en"), (true, "pl")] {
         draw::set_polish(polish);
@@ -318,8 +338,8 @@ async fn screenshots(mut app: App, dir: &str) {
     for k in 0..app.levels.len() {
         app.begin(k);
         let l = app.levels[k].clone();
-        for half in 0..2 {
-            let size = vec2(l.width() / 2.0, l.width() / 2.0 * screen_height() / screen_width());
+        for half in 0..3 {
+            let size = vec2(l.width() / 3.0, l.width() / 3.0 * screen_height() / screen_width());
             draw::world(&app.game, View { mid: vec2(size.x * (half as f32 + 0.5), l.height() - size.y / 2.0), size }, &app.fx, 0.0);
             shot(&format!("level{k}-all{half}"));
             next_frame().await;
@@ -328,9 +348,9 @@ async fn screenshots(mut app: App, dir: &str) {
         for (n, input) in way.iter().enumerate() {
             for _ in 0..HOLD { app.advance(DT, *input); }
             app.time += DT * HOLD as f32;
-            if n % (way.len() / 5) == way.len() / 10 {
+            if n % (way.len() / 4) == way.len() / 8 {
                 app.draw_play();
-                shot(&format!("level{k}-{}", n / (way.len() / 5)));
+                shot(&format!("level{k}-{}", n / (way.len() / 4)));
                 next_frame().await;
             }
         }

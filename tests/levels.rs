@@ -1,18 +1,21 @@
 use okruszek::level::{Tile, ROWS, T};
 use okruszek::levels::all;
-use okruszek::sim::{Event, Game, Input, State, HH, TRIES};
+use okruszek::level::{Build, Kind, Theme};
+use okruszek::sim::{Event, Game, Input, State, HH, LIVES, TRIES};
 use okruszek::solve::{explore, HOLD};
 use std::rc::Rc;
 
 #[test]
 fn every_level_can_be_finished_and_everything_in_it_reached() {
-    for (k, l) in all().into_iter().enumerate() {
+    let from: usize = std::env::var("FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    for (k, l) in all().into_iter().enumerate().skip(from) {
         let r = explore(&l);
-        println!("{k} {}: {} states, way of {:?} keys", l.name.0, r.states, r.way.as_ref().map(|w| w.len()));
+        println!("{k} {}: {} states, way of {:?} keys, got as far as {:.1}", l.name.0, r.states, r.way.as_ref().map(|w| w.len()), r.far / T);
         assert_eq!(l.berries.len(), 3, "{}", l.name.0);
         assert!(l.at(l.start - 1.0) == Tile::Empty && l.at(l.start + 1.0).solid(), "{}: start", l.name.0);
         for (i, f) in l.flags.iter().enumerate() { assert!(r.near(*f - HH, 20.0), "{}: flag {i}", l.name.0); }
         for (i, c) in l.crumbs.iter().enumerate() { assert!(r.near(*c, 26.0), "{}: crumb {i} at {:?}", l.name.0, *c / T); }
+        for (i, c) in l.keys.iter().enumerate() { assert!(r.near(*c, 26.0), "{}: key {i} at {:?}", l.name.0, *c / T); }
         for (i, c) in l.berries.iter().enumerate() { assert!(r.near(*c, 28.0), "{}: strawberry {i} at {:?}", l.name.0, *c / T); }
         let way = r.way.clone().unwrap_or_else(|| panic!("{}: no way to the end", l.name.0));
 
@@ -53,4 +56,31 @@ fn falling_in_sends_the_ant_back_and_a_bubble_helps_after_a_few_tries() {
     }
     assert!(rode && g.ant.pos.distance(l.flags[1]) < 60.0 && !g.bubble && g.fails == 0, "{:?} {:?}", g.state, g.ant.pos / T);
     assert!(g.ant.pos.y < ROWS as f32 * T);
+}
+
+#[test]
+fn three_lives_and_hostile_creatures_go_when_jumped_on() {
+    let l = Rc::new(Build::new(Theme::Kitchen, ("TEST", "TEST"), 40).ground(0, 40, 2).start(3, 2).bug(Kind::Snail, 8, 8, 2).berry(20, 2).exit(35, 2).done());
+    // Walking into the snail costs a life each time, and the third starts the level again.
+    let mut g = Game::new(l.clone());
+    let (mut hurt, mut over) = (0, false);
+    for _ in 0..6000 {
+        g.step(Input { dir: 1.0, jump: false });
+        hurt += g.events.iter().filter(|e| matches!(e, Event::Ouch(_))).count();
+        over |= g.events.contains(&Event::Over);
+        g.events.clear();
+        if over && g.state == State::Play { break; }
+    }
+    assert!(hurt == LIVES as usize && over && g.lives == LIVES && g.ant.squashed == 0, "{hurt} {over} {}", g.lives);
+    // Jumping on it gets rid of it, and a strawberry gives a life back.
+    let mut g = Game::new(l.clone());
+    g.lives = 1;
+    let mut squashed = false;
+    for k in 0..3000 {
+        g.step(Input { dir: 1.0, jump: (30..80).contains(&k) });
+        squashed |= g.events.iter().any(|e| matches!(e, Event::Squash(_)));
+        g.events.clear();
+        if matches!(g.state, State::Done(_)) { break; }
+    }
+    assert!(squashed && g.ant.squashed == 1 && g.lives == 2 && matches!(g.state, State::Done(_)), "{squashed} {} {:?} {:?}", g.lives, g.state, g.ant.pos / T);
 }

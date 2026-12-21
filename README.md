@@ -12,20 +12,25 @@ It is one program with nothing to install: no internet, no adverts, no purchases
 | Enter | Choose, go on |
 | M | Music on or off |
 | F or F11 | Full screen |
+| Up / Down (on the map) | Another room |
 | N, T (on the map) | Change the name, change the language |
 
-- Nothing is ever lost. Falling into water or onto spikes puts the ant back at the last flag, and flags are close together.
-- After three failed tries at the same stretch a soap bubble appears next to the flag. Jumping into it carries the ant to the next flag.
+- The ant has three lives in each level. Falling into water, touching spikes or steam, or walking into a hostile creature costs one
+  and puts the ant back at the last flag. A strawberry gives a life back. With no lives left the level starts again.
+- After two failed tries at the same stretch a soap bubble appears next to the flag. Jumping into it carries the ant to the next flag.
   The pause screen can call the bubble at once (B).
 - Crumbs and the three hidden strawberries in each level are there for those who want them; a level is finished by reaching the anthill.
-- Ladybirds and snails only get in the way: walking into one gives a gentle push, jumping onto one bounces the ant up.
-- Sponges bounce, jam is sticky, fans blow upwards, biscuits glide over the water and taps drip.
+- Ladybirds, snails and spiders are hostile: jump on them to get rid of them. Ducks, frogs and butterflies are friends that throw
+  the ant high when it lands on them.
+- Sponges and mushrooms bounce, jam is sticky, soap is slippery, belts carry the ant along, fans blow upwards, vines can be climbed
+  (hold jump), biscuits glide over the water, taps drip, steam and sprinklers go off every few seconds, sticky notes, bubbles and
+  leaves come and go, and a key opens the gate of its colour.
 
 Progress is saved by itself in `~/.local/share/okruszek` (Linux), `%APPDATA%\okruszek` (Windows) or
 `~/Library/Application Support/okruszek` (macOS).
 
 ## Levels
-So far there is one room, the kitchen, with five levels. They are written in `src/levels.rs` with the small kit in `src/level.rs`.
+Four rooms with five levels each: the kitchen, the desk, the bathroom and the garden. They are written in `src/levels.rs` with the small kit in `src/level.rs`.
 
 ## Building
 `cargo run --release` (Rust is all that is needed). `cargo test` checks, by trying every possible way of playing, that each level can be

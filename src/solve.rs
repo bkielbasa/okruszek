@@ -13,6 +13,8 @@ pub struct Reach {
     /// Keys to hold, `HOLD` steps each, to get from the start to the way out.
     pub way: Option<Vec<Input>>,
     pub states: usize,
+    /// The furthest right the ant got.
+    pub far: f32,
 }
 
 impl Reach {
@@ -30,11 +32,14 @@ pub fn explore(l: &Level) -> Reach {
         Input { dir: 0.0, jump: true }, Input { dir: -1.0, jump: false }, Input { dir: -1.0, jump: true },
     ];
     // Where things move, when the ant gets somewhere matters too.
-    let beat = |tick: u32| if l.moving() { tick / 60 % 8 } else { 0 };
+    let beat = |tick: u32| if l.moving() { tick / 30 % 16 } else { 0 } as u8;
     let key = |a: &Ant, tick: u32| {
         let vy = if a.grounded { 0 } else if a.vel.y < -300.0 { 1 } else if a.vel.y < 0.0 { 2 } else if a.vel.y < 400.0 { 3 } else { 4 };
         let vx = if a.vel.x < -80.0 { 0 } else if a.vel.x > 80.0 { 2 } else { 1 };
-        ((a.pos.x / CELL).floor() as i32, (a.pos.y / CELL).floor() as i32, vy, vx, (a.stun > 0.0) as u8, beat(tick))
+        // Where the ant is slow, a coarse grid would take a small step for no step at all.
+        let slow = a.climbing || a.sticky || a.slippery;
+        let cell = if slow { 3.0 } else { CELL };
+        ((a.pos.x / cell).floor() as i32, (a.pos.y / cell).floor() as i32, slow, vy, vx, (a.stun > 0.0) as u8, beat(tick), a.keys)
     };
     let goal = l.exit - vec2(0.0, HH);
     let mut nodes: Vec<(Ant, u32, usize, u8)> = vec![(Ant::at(l.start), 0, usize::MAX, 0)];
@@ -67,5 +72,6 @@ pub fn explore(l: &Level) -> Reach {
         keys.reverse();
         keys
     });
-    Reach { seen, way, states: nodes.len() }
+    let far = nodes.iter().map(|n| n.0.pos.x).fold(0.0, f32::max);
+    Reach { seen, way, states: nodes.len(), far }
 }
