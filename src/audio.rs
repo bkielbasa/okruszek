@@ -1,4 +1,4 @@
-//! All sound is made here from simple waves: a few effects and two quiet tunes.
+//! The effects are made here from simple waves; the music is recorded and unpacked as it plays.
 use std::sync::Mutex;
 
 const RATE: f32 = 44100.0;
@@ -14,21 +14,41 @@ impl Sfx {
 
 struct Voice { kind: Sfx, gain: f32, t: f32, phase: f32, shift: f32 }
 
-struct Mixer { voices: Vec<Voice>, seed: u32, music_on: bool, song: usize, beat: f32, lead: f32, bass: f32 }
+/// `playing` is the tune the decoder holds, `fade` how far it has faded in, `tune` room for its samples.
+struct Mixer { voices: Vec<Voice>, seed: u32, music_on: bool, song: usize, playing: Option<usize>, fade: f32, tune: Vec<f32> }
 
-static MIXER: Mutex<Mixer> = Mutex::new(Mixer { voices: Vec::new(), seed: 1, music_on: true, song: 0, beat: 0.0, lead: 0.0, bass: 0.0 });
+static MIXER: Mutex<Mixer> = Mutex::new(Mixer { voices: Vec::new(), seed: 1, music_on: true, song: 0, playing: None, fade: 0.0, tune: Vec::new() });
 
-extern "C" { fn okruszek_audio_start() -> i32; }
+extern "C" {
+    fn okruszek_audio_start() -> i32;
+    fn okruszek_music_open(data: *const u8, size: usize) -> i32;
+    fn okruszek_music_read(out: *mut f32, frames: u32);
+}
 
 /// Called by the sound device for more stereo samples.
 #[no_mangle]
 extern "C" fn okruszek_mix(out: *mut f32, frames: u32) {
     let out = unsafe { std::slice::from_raw_parts_mut(out, frames as usize * 2) };
     if let Ok(mut m) = MIXER.lock() {
-        for f in out.chunks_exact_mut(2) {
-            let s = m.next();
-            (f[0], f[1]) = (s, s);
+        let mut tune = std::mem::take(&mut m.tune);
+        tune.clear();
+        tune.resize(out.len(), 0.0);
+        if m.music_on {
+            if m.playing != Some(m.song) {
+                let data = TRACKS[m.song].0;
+                unsafe { okruszek_music_open(data.as_ptr(), data.len()); }
+                (m.playing, m.fade) = (Some(m.song), 0.0);
+            }
+            unsafe { okruszek_music_read(tune.as_mut_ptr(), frames); }
         }
+        let gain = TRACKS[m.song].1;
+        for (f, t) in out.chunks_exact_mut(2).zip(tune.chunks_exact(2)) {
+            let s = m.next();
+            m.fade = (m.fade + 1.0 / (0.4 * RATE)).min(1.0);
+            let vol = gain * m.fade;
+            (f[0], f[1]) = (((s + t[0] * vol) * 1.1).tanh(), ((s + t[1] * vol) * 1.1).tanh());
+        }
+        m.tune = tune;
     }
 }
 
@@ -41,32 +61,20 @@ pub fn play_at(kind: Sfx, gain: f32, up: u8) {
     if m.voices.len() < 16 { m.voices.push(Voice { kind, gain, t: 0.0, phase: 0.0, shift: 2f32.powf(up as f32 / 12.0) }); }
 }
 pub fn toggle_music() { let mut m = MIXER.lock().unwrap(); m.music_on = !m.music_on; }
-/// 0 for the map, 1 and 2 in the levels.
+/// 0 for the map, then 1 for the first room, 2 for the second and so on.
 pub fn song(k: usize) {
     let mut m = MIXER.lock().unwrap();
-    let k = k.min(SONGS.len() - 1);
-    if m.song != k { (m.song, m.beat) = (k, 0.0); }
+    m.song = if k == 0 { 0 } else { 1 + (k - 1) % (TRACKS.len() - 1) };
 }
 
-/// A tune: beats a minute, the melody in eighth notes as MIDI numbers (0 is a rest) and the bass note of each bar.
-struct Song { bpm: f32, lead: [u8; 64], roots: [u8; 8] }
-
-const SONGS: [Song; 3] = [
-    // The map: calm, in F.
-    Song { bpm: 104.0, roots: [53, 50, 46, 48, 53, 50, 46, 48], lead: [
-        72, 0, 77, 0, 81, 0, 77, 0, 74, 0, 77, 0, 81, 77, 74, 0, 70, 0, 74, 0, 77, 0, 74, 0, 72, 0, 76, 0, 79, 76, 72, 0,
-        81, 0, 84, 0, 81, 0, 77, 0, 77, 0, 81, 0, 77, 74, 0, 0, 74, 0, 77, 0, 82, 0, 77, 74, 76, 0, 79, 0, 84, 0, 0, 0,
-    ] },
-    // Walking along, in C.
-    Song { bpm: 126.0, roots: [48, 45, 41, 43, 48, 45, 50, 43], lead: [
-        76, 0, 79, 0, 84, 0, 79, 76, 72, 0, 76, 0, 81, 0, 76, 0, 77, 0, 81, 84, 81, 0, 77, 0, 79, 0, 83, 0, 86, 83, 79, 0,
-        84, 0, 79, 76, 79, 0, 84, 0, 81, 0, 84, 88, 84, 0, 81, 0, 81, 0, 78, 81, 86, 0, 81, 0, 79, 83, 86, 0, 91, 0, 0, 0,
-    ] },
-    // A hop in the step, in G.
-    Song { bpm: 132.0, roots: [43, 48, 50, 43, 40, 48, 50, 43], lead: [
-        79, 83, 86, 0, 83, 0, 79, 0, 84, 0, 88, 84, 79, 0, 76, 0, 78, 81, 86, 0, 81, 0, 78, 0, 79, 0, 83, 0, 86, 0, 0, 0,
-        88, 0, 83, 79, 83, 0, 88, 0, 84, 88, 91, 0, 88, 0, 84, 0, 86, 0, 81, 78, 81, 0, 86, 0, 83, 86, 91, 0, 79, 0, 0, 0,
-    ] },
+/// The tunes: the map, then one for each room.
+/// Each with the loudness it is played at, so that all of them sound about as loud. Who wrote them: `assets/music/CREDITS.txt`.
+const TRACKS: [(&[u8], f32); 5] = [
+    (include_bytes!("../assets/music/map.mp3"), 0.282),
+    (include_bytes!("../assets/music/kitchen.mp3"), 0.490),
+    (include_bytes!("../assets/music/desk.mp3"), 0.490),
+    (include_bytes!("../assets/music/bath.mp3"), 0.245),
+    (include_bytes!("../assets/music/garden.mp3"), 0.229),
 ];
 
 fn pitch(midi: u8) -> f32 { 440.0 * 2f32.powf((midi as f32 - 69.0) / 12.0) }
@@ -114,22 +122,7 @@ impl Mixer {
         voices.retain(|v| v.t < v.kind.length());
         self.voices = voices;
 
-        if self.music_on {
-            let song = &SONGS[self.song];
-            let eighth = 60.0 / song.bpm / 2.0;
-            self.beat = (self.beat + dt / eighth) % 64.0;
-            let i = self.beat as usize;
-            let (f, sec) = (self.beat.fract(), self.beat.fract() * eighth);
-            if song.lead[i] > 0 {
-                self.lead = (self.lead + pitch(song.lead[i]) * dt) % 64.0;
-                s += (triangle(self.lead) * 0.09 + square(self.lead, 0.5) * 0.012) * (1.0 - f * 0.7).min(f * 40.0);
-            }
-            let root = song.roots[i / 8] + if i % 4 == 2 { 7 } else { 0 };
-            self.bass = (self.bass + pitch(root - 12) * dt) % 64.0;
-            if i % 2 == 0 { s += triangle(self.bass) * 0.1 * (1.0 - f * 0.5).min(f * 60.0); }
-            if i % 4 == 2 { s += self.noise() * 0.02 * (-sec * 40.0).exp(); }
-        }
-        (s * 1.1).tanh()
+        s
     }
 }
 
@@ -138,11 +131,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tunes_stay_in_range_and_the_mix_never_clips() {
-        for s in &SONGS { assert!(s.lead.iter().all(|&n| n == 0 || (67..=96).contains(&n)) && s.roots.iter().all(|n| (36..=55).contains(n))); }
+    fn the_mix_never_clips_and_every_tune_unpacks() {
         for k in [Sfx::Done, Sfx::Berry, Sfx::Splash, Sfx::Boing, Sfx::Jump] { play(k, 1.0); }
         let mut out = vec![0.0f32; 2 * 44100 * 2];
         okruszek_mix(out.as_mut_ptr(), 44100 * 2);
         assert!(out.iter().all(|s| s.is_finite() && s.abs() < 1.0) && out.iter().any(|s| s.abs() > 0.05));
+        let _hold = MIXER.lock().unwrap();
+        for (k, (data, gain)) in TRACKS.iter().enumerate() {
+            assert!(unsafe { okruszek_music_open(data.as_ptr(), data.len()) } != 0, "tune {k}");
+            let mut out = vec![0.0f32; 2 * 44100 * 20];
+            unsafe { okruszek_music_read(out.as_mut_ptr(), 44100 * 20); }
+            let rms = (out.iter().map(|s| s * s).sum::<f32>() / out.len() as f32).sqrt() * gain;
+            assert!((0.03..0.12).contains(&rms), "tune {k} plays at {rms}");
+        }
     }
 }

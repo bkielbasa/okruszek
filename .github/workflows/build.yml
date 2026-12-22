@@ -74,6 +74,7 @@ jobs:
           dir=okruszek-${{ matrix.name }}
           mkdir "$dir"
           cp README.md assets/LICENSE-PaytoneOne.txt "$dir"
+          cp assets/music/CREDITS.txt "$dir/MUSIC-CREDITS.txt"
           if [ "$RUNNER_OS" = Windows ]; then
             cp target/release/okruszek.exe "$dir"
             7z a "$dir.zip" "$dir"

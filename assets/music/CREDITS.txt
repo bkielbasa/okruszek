@@ -1,0 +1,15 @@
+Music in Okruszek. All of it is released under Creative Commons Zero (CC0 1.0, public domain):
+https://creativecommons.org/publicdomain/zero/1.0/
+
+map.mp3      "Town Theme RPG" by cynicmusic (cynicmusic.com, pixelsphere.org)
+             https://opengameart.org/content/town-theme-rpg
+kitchen.mp3  "Happy Adventure (Loop)" by TinyWorlds
+             https://opengameart.org/content/happy-adventure-loop
+desk.mp3     "Children's March Theme" by Cleyton Kauffman (https://soundcloud.com/cleytonkauffman)
+             https://opengameart.org/content/childrens-march-theme
+bath.mp3     "Stage 1" from "4 Chiptunes (Adventure)" by Juhani Junkala (https://juhanijunkala.com/)
+garden.mp3   "Stage 2" from the same collection
+             https://opengameart.org/content/4-chiptunes-adventure
+
+The first two had the silence at their ends cut off so that they repeat without a pause; the other three were converted to MP3.
+Nothing else was changed.

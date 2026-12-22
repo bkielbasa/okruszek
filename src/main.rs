@@ -233,7 +233,7 @@ async fn main() {
         let escape = is_key_pressed(Escape);
         if is_key_pressed(M) && !typing { audio::toggle_music(); }
         if is_key_pressed(F11) || is_key_pressed(F) && !typing { fullscreen = !fullscreen; set_fullscreen(fullscreen); }
-        audio::song(if matches!(screen, Screen::Play | Screen::Paused) { 1 + app.room() % 2 } else { 0 });
+        audio::song(if matches!(screen, Screen::Play | Screen::Paused) { 1 + app.room() } else { 0 });
 
         match screen {
             Screen::Name => {

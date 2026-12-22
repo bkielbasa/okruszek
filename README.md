@@ -38,5 +38,6 @@ finished and that every crumb, strawberry, flag and helping bubble can be reache
 `OKRUSZEK_SHOTS=some/folder cargo run --release` saves pictures of every screen and level, played by the computer.
 
 ## Credits
-Font: Paytone One (SIL Open Font License, see `assets`). Sound output: miniaudio (public domain or MIT-0). Everything else is drawn and
+Font: Paytone One (SIL Open Font License, see `assets`). Music: by cynicmusic, TinyWorlds, Cleyton Kauffman and Juhani Junkala, all
+released as CC0 (public domain); the list is in `assets/music/CREDITS.txt`. Sound output: miniaudio (public domain or MIT-0). Everything else is drawn and
 synthesised by the program.
