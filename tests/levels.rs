@@ -84,3 +84,16 @@ fn three_lives_and_hostile_creatures_go_when_jumped_on() {
     }
     assert!(squashed && g.ant.squashed == 1 && g.lives == 2 && matches!(g.state, State::Done(_)), "{squashed} {} {:?} {:?}", g.lives, g.state, g.ant.pos / T);
 }
+
+#[test]
+fn no_gate_can_be_passed_without_its_key() {
+    for (n, l) in all().into_iter().enumerate() {
+        for k in 0..l.keys.len() {
+            let mut without = all().remove(n);
+            without.keys[k] = okruszek::level::Level::nowhere();
+            let r = explore(&without);
+            println!("{} without key {k}: as far as {:.1}", l.name.0, r.far / T);
+            assert!(r.way.is_none(), "{}: the end can be reached without key {k}", l.name.0);
+        }
+    }
+}

@@ -137,6 +137,8 @@ impl Level {
         let (c, r) = ((p.x / T).floor() as i32, (p.y / T).floor() as i32);
         (1..=FAN_REACH as i32).any(|k| self.tile(c, r + k) == Tile::Fan && (1..k).all(|j| !self.tile(c, r + j).solid()))
     }
+    /// A place no ant gets to.
+    pub fn nowhere() -> Vec2 { vec2(-1e6, -1e6) }
     /// True if the square is in the way of an ant holding these keys.
     pub fn hard(&self, c: i32, r: i32, keys: u8) -> bool {
         match self.tile(c, r) { Tile::Gate(k) => keys >> k & 1 == 0, t => t.solid() }
